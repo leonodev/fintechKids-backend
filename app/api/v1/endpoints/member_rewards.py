@@ -35,7 +35,6 @@ def _serialize_member_reward(member_reward: MemberReward) -> MemberRewardRespons
         created_at=member_reward.created_at,
         reward_id=member_reward.reward_id,
         task_id=member_reward.task_id,
-        member_id=member_reward.member_id,
         parent_email=member_reward.parent_email,
         name_reward=member_reward.name_reward,
         name_task=resolved_name_task,

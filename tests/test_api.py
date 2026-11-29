@@ -435,6 +435,7 @@ def test_full_auth_and_crud_flow():
     assert mr_data["name_reward"] == "2 horas de videojuegos"
     assert mr_data["name_task"] == "Sacar la basura"
     assert mr_data["state"] == "PENDING"
+    assert "member_id" not in mr_data
     assert mr_data["member"]["identification_uuid"] == member_for_goal_uuid
     assert mr_data["member"]["email_parent"] == "fredy@fhk.app"
     assert "created_at" in mr_data and mr_data["created_at"] is not None
@@ -444,6 +445,7 @@ def test_full_auth_and_crud_flow():
     assert list_mr_res.status_code == 200
     mr_list = list_mr_res.json()
     assert len(mr_list) == 1
+    assert "member_id" not in mr_list[0]
     assert mr_list[0]["task_id"] == reward_task_id
     assert mr_list[0]["name_task"] == "Sacar la basura"
     assert mr_list[0]["member"]["identification_uuid"] == member_for_goal_uuid

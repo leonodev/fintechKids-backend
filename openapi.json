@@ -6014,12 +6014,6 @@
             "title": "Task Id",
             "description": "ID of the completed task that unlocked this reward"
           },
-          "member_id": {
-            "type": "string",
-            "format": "uuid",
-            "title": "Member Id",
-            "description": "UUID of the family member"
-          },
           "parent_email": {
             "type": "string",
             "format": "email",
@@ -6072,7 +6066,6 @@
         "required": [
           "id",
           "created_at",
-          "member_id",
           "parent_email",
           "name_reward",
           "claimed_value",
