@@ -15,6 +15,7 @@ from app.core.config import settings
 from app.core.errors import AppHTTPException, ErrorCode
 from app.core.security import SecurityHeadersMiddleware
 from app.db.base import Base
+from app.db.migrations import ensure_schema_compatibility
 from app.db.session import engine
 import app.models  # noqa: F401
 
@@ -102,6 +103,7 @@ openapi_servers = [
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     Base.metadata.create_all(bind=engine)
+    ensure_schema_compatibility(engine)
     yield
 
 

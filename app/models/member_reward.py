@@ -9,6 +9,7 @@ from app.db.base import Base, TimestampMixin
 if TYPE_CHECKING:
     from app.models.family_member import FamilyMember
     from app.models.reward import Reward
+    from app.models.task import Task
     from app.models.user import User
 
 
@@ -24,6 +25,12 @@ class MemberReward(Base, TimestampMixin):
         nullable=True,
         index=True,
     )
+    task_id: Mapped[Optional[int]] = mapped_column(
+        Integer,
+        ForeignKey("tasks.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
     member_id: Mapped[str] = mapped_column(
         String(36),
         ForeignKey("family_members.identification_uuid"),
@@ -32,6 +39,7 @@ class MemberReward(Base, TimestampMixin):
     )
     parent_email: Mapped[str] = mapped_column(String(255), index=True, nullable=False)
     name_reward: Mapped[str] = mapped_column(String(255), nullable=False)
+    name_task: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
     claimed_value: Mapped[str] = mapped_column(String(100), nullable=False)
     state: Mapped[str] = mapped_column(String(20), default="PENDING", nullable=False, index=True)
     parent_id: Mapped[int] = mapped_column(Integer, ForeignKey("users.id"), nullable=False, index=True)
@@ -39,3 +47,4 @@ class MemberReward(Base, TimestampMixin):
     parent: Mapped["User"] = relationship("User", back_populates="member_rewards")
     member: Mapped["FamilyMember"] = relationship("FamilyMember", back_populates="member_rewards")
     reward: Mapped[Optional["Reward"]] = relationship("Reward", back_populates="member_rewards")
+    task: Mapped[Optional["Task"]] = relationship("Task", back_populates="member_rewards")

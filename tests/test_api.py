@@ -369,8 +369,23 @@ def test_full_auth_and_crud_flow():
     assert patched_reward["time_required"] == "02:00:00"
     assert patched_reward["coins_required"] == 180
 
-    # 3.6.11b Miembro reclama recompensa enviando reward_id (el backend resuelve name_reward automáticamente)
-    create_mr_res = client.post(
+    # 3.6.11b Miembro reclama recompensa enviando reward_id y task_id (obligatorio)
+    reward_task_res = client.post(
+        "/api/v1/tasks",
+        headers=headers,
+        json={
+            "name": "Sacar la basura",
+            "time_granted": "00:15:00",
+            "coins_granted": 25,
+            "email_parent": "fredy@fhk.app",
+            "description": "Sacar las bolsas de basura antes de las 8pm.",
+        },
+    )
+    assert reward_task_res.status_code == 201
+    reward_task_id = reward_task_res.json()["id"]
+
+    # Validar que sin task_id responde 422 VALIDATION_ERROR
+    missing_task_id_mr = client.post(
         "/api/v1/member-rewards",
         headers=headers,
         json={
@@ -381,30 +396,81 @@ def test_full_auth_and_crud_flow():
             "state": "PENDING",
         },
     )
+    assert missing_task_id_mr.status_code == 422
+    assert missing_task_id_mr.json()["error_code"] == "VALIDATION_ERROR"
+
+    # Validar que un task_id inexistente responde 404 TASK_NOT_FOUND
+    invalid_task_id_mr = client.post(
+        "/api/v1/member-rewards",
+        headers=headers,
+        json={
+            "member_id": member_for_goal_uuid,
+            "parent_email": "fredy@fhk.app",
+            "task_id": 999999,
+            "reward_id": reward_id,
+            "claimed_value": "180 coins",
+            "state": "PENDING",
+        },
+    )
+    assert invalid_task_id_mr.status_code == 404
+    assert invalid_task_id_mr.json()["error_code"] == "TASK_NOT_FOUND"
+
+    create_mr_res = client.post(
+        "/api/v1/member-rewards",
+        headers=headers,
+        json={
+            "member_id": member_for_goal_uuid,
+            "parent_email": "fredy@fhk.app",
+            "task_id": reward_task_id,
+            "reward_id": reward_id,
+            "claimed_value": "180 coins",
+            "state": "PENDING",
+        },
+    )
     assert create_mr_res.status_code == 201
     mr_data = create_mr_res.json()
     member_reward_id = mr_data["id"]
     assert mr_data["reward_id"] == reward_id
+    assert mr_data["task_id"] == reward_task_id
     assert mr_data["name_reward"] == "2 horas de videojuegos"
+    assert mr_data["name_task"] == "Sacar la basura"
     assert mr_data["state"] == "PENDING"
+    assert mr_data["member"]["identification_uuid"] == member_for_goal_uuid
+    assert mr_data["member"]["email_parent"] == "fredy@fhk.app"
     assert "created_at" in mr_data and mr_data["created_at"] is not None
 
-    # 3.6.11c Padre cambia estado a COLLECTED (o COLLETED) cuando entrega la recompensa
+    # Verificar que GET /api/v1/member-rewards retorna name_task y el objeto member completo
+    list_mr_res = client.get("/api/v1/member-rewards", headers=headers)
+    assert list_mr_res.status_code == 200
+    mr_list = list_mr_res.json()
+    assert len(mr_list) == 1
+    assert mr_list[0]["task_id"] == reward_task_id
+    assert mr_list[0]["name_task"] == "Sacar la basura"
+    assert mr_list[0]["member"]["identification_uuid"] == member_for_goal_uuid
+    assert "avatar_name" in mr_list[0]["member"]
+
+    # 3.6.11c Padre cambia estado a COLLECTED cuando entrega la recompensa (y mantiene name_task + member)
     patch_mr_res = client.patch(
         f"/api/v1/member-rewards/{member_reward_id}",
         headers=headers,
         json={"state": "COLLECTED"},
     )
     assert patch_mr_res.status_code == 200
-    assert patch_mr_res.json()["state"] == "COLLECTED"
+    patched_mr = patch_mr_res.json()
+    assert patched_mr["state"] == "COLLECTED"
+    assert patched_mr["name_task"] == "Sacar la basura"
+    assert patched_mr["member"]["identification_uuid"] == member_for_goal_uuid
 
-    # 3.6.11d Eliminar la recompensa ya cobrada
+    # 3.6.11d Eliminar la recompensa ya cobrada y limpiar tarea auxiliar
     del_mr_res = client.delete(
         f"/api/v1/member-rewards/{member_reward_id}",
         headers=headers,
     )
     assert del_mr_res.status_code == 200
     assert del_mr_res.json()["member_reward_id"] == member_reward_id
+
+    del_reward_task_res = client.delete(f"/api/v1/tasks/{reward_task_id}", headers=headers)
+    assert del_reward_task_res.status_code == 200
 
     # 3.6.12 Eliminar recompensa del padre (DELETE /api/v1/rewards/{reward_id})
     del_reward_res = client.delete(f"/api/v1/rewards/{reward_id}", headers=headers)
@@ -865,3 +931,31 @@ def test_remote_config_endpoints():
     )
     assert dup_put.status_code == 422
     assert dup_put.json()["error_code"] == "VALIDATION_ERROR"
+
+
+def test_member_rewards_schema_migration_idempotent():
+    from sqlalchemy import inspect, text
+    from app.db.migrations import ensure_schema_compatibility
+
+    legacy_engine = create_engine(
+        "sqlite:///:memory:",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    with legacy_engine.begin() as conn:
+        conn.execute(text("CREATE TABLE tasks (id INTEGER PRIMARY KEY)"))
+        conn.execute(
+            text(
+                "CREATE TABLE member_rewards ("
+                "id INTEGER PRIMARY KEY, "
+                "member_id VARCHAR(36) NOT NULL, "
+                "name_reward VARCHAR(255) NOT NULL)"
+            )
+        )
+
+    ensure_schema_compatibility(legacy_engine)
+    ensure_schema_compatibility(legacy_engine)
+
+    columns = {col["name"] for col in inspect(legacy_engine).get_columns("member_rewards")}
+    assert "task_id" in columns
+    assert "name_task" in columns

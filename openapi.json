@@ -3424,7 +3424,7 @@
           "11. Member Rewards"
         ],
         "summary": "Register a reward claimed by a family member",
-        "description": "Registers a reward selected by a family member with initial state `PENDING`. You can send `reward_id` so the backend automatically resolves `name_reward` by matching it against the parent's `rewards` table, or send `name_reward` directly (JWT Protected).",
+        "description": "Registers a reward selected by a family member with initial state `PENDING`. Requires `task_id` (the completed task from `/api/v1/tasks`) so the backend resolves and returns `name_task` alongside the nested `member` object. You can also send `reward_id` so the backend automatically resolves `name_reward` from the parent's `rewards` table, or send `name_reward` directly (JWT Protected).",
         "operationId": "create_member_reward_api_v1_member_rewards_post",
         "security": [
           {
@@ -3491,6 +3491,13 @@
                     "value": {
                       "error_code": "FAMILY_MEMBER_NOT_FOUND",
                       "detail": "No family member was found with the provided UUID for this family."
+                    }
+                  },
+                  "TASK_NOT_FOUND": {
+                    "summary": "TASK_NOT_FOUND",
+                    "value": {
+                      "error_code": "TASK_NOT_FOUND",
+                      "detail": "No task was found with the provided task_id for this family."
                     }
                   },
                   "REWARD_NOT_FOUND": {
@@ -3576,7 +3583,7 @@
           "11. Member Rewards"
         ],
         "summary": "List claimed/collected member rewards",
-        "description": "Retrieves rewards claimed by family members, with optional filters by `member_id` (UUID) and `state` (`PENDING` or `COLLECTED`) (JWT Protected).",
+        "description": "Retrieves rewards claimed by family members (including `name_task` and nested `member` object), with optional filters by `member_id` (UUID) and `state` (`PENDING` or `COLLECTED`) (JWT Protected).",
         "operationId": "list_member_rewards_api_v1_member_rewards_get",
         "security": [
           {
@@ -3711,7 +3718,7 @@
           "11. Member Rewards"
         ],
         "summary": "Update claimed reward state (from PENDING to COLLECTED)",
-        "description": "Allows the parent to change the `state` of a claimed reward (for example, from `PENDING` to `COLLECTED` once the reward has been delivered to the family member) (JWT Protected).",
+        "description": "Allows the parent to change the `state` of a claimed reward (for example, from `PENDING` to `COLLECTED` once the reward has been delivered to the family member), returning `name_task` and the nested `member` object (JWT Protected).",
         "operationId": "update_member_reward_state_api_v1_member_rewards__member_reward_id__patch",
         "security": [
           {
@@ -5875,6 +5882,15 @@
               "parent@fhk.app"
             ]
           },
+          "task_id": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Task Id",
+            "description": "Required ID of the task completed by the member in `/api/v1/tasks`. The backend validates it belongs to the family and resolves `name_task` automatically.",
+            "examples": [
+              1
+            ]
+          },
           "reward_id": {
             "anyOf": [
               {
@@ -5930,6 +5946,7 @@
         "required": [
           "member_id",
           "parent_email",
+          "task_id",
           "claimed_value"
         ],
         "title": "MemberRewardCreate"
@@ -5985,6 +6002,18 @@
             "title": "Reward Id",
             "description": "ID of the parent's original reward"
           },
+          "task_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Id",
+            "description": "ID of the completed task that unlocked this reward"
+          },
           "member_id": {
             "type": "string",
             "format": "uuid",
@@ -6001,6 +6030,18 @@
             "type": "string",
             "title": "Name Reward",
             "description": "Reward name"
+          },
+          "name_task": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name Task",
+            "description": "Name of the task completed to claim this reward"
           },
           "claimed_value": {
             "type": "string",
@@ -6021,6 +6062,10 @@
             "format": "date-time",
             "title": "Updated At",
             "description": "Last update UTC timestamp"
+          },
+          "member": {
+            "$ref": "#/components/schemas/FamilyMemberResponse",
+            "description": "Family member object from `family_members` who claimed this reward"
           }
         },
         "type": "object",
@@ -6033,7 +6078,8 @@
           "claimed_value",
           "state",
           "parent_id",
-          "updated_at"
+          "updated_at",
+          "member"
         ],
         "title": "MemberRewardResponse"
       },
