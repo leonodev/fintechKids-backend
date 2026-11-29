@@ -1,9 +1,9 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
-from typing import List, Optional
+from typing import Dict, List, Optional
 from uuid import UUID
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, Body, Depends, Query, status
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, verify_parent_ownership
@@ -24,13 +24,14 @@ router = APIRouter()
 
 @router.post(
     "",
-    response_model=FamilyMemberResponse,
+    response_model=List[FamilyMemberResponse],
     status_code=status.HTTP_201_CREATED,
-    summary="Create a new family member",
+    summary="Create one or more family members",
     description=(
-        "Registers a new family member receiving `email_parent`, `identification_uuid` (UUID), "
-        "`member_name`, `avatar_name`, and `name_family`. Linked via foreign key (`parent_id`) "
-        "to the parent account in `users` (JWT Protected)."
+        "Registers one or more family members in a single atomic transaction. "
+        "Always receives a non-empty JSON array of objects containing `email_parent`, `identification_uuid` (UUID), "
+        "`member_name`, `avatar_name`, and `name_family`, and always returns the created array linked via foreign key "
+        "(`parent_id`) to the parent account in `users` (JWT Protected)."
     ),
     responses=api_error_responses(
         ErrorCode.INVALID_OR_EXPIRED_TOKEN,
@@ -39,45 +40,72 @@ router = APIRouter()
         ErrorCode.FAMILY_MEMBER_ALREADY_EXISTS,
     ),
 )
-def create_family_member(
-    member_in: FamilyMemberCreate,
+def create_family_members(
+    members_in: List[FamilyMemberCreate] = Body(
+        ...,
+        min_length=1,
+        description="Non-empty JSON array of family members to register",
+    ),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
-) -> FamilyMember:
-    parent_user = verify_parent_ownership(db, member_in.email_parent, current_user)
+) -> List[FamilyMemberResponse]:
+    verified_parents: Dict[str, User] = {}
+    seen_uuids = set()
+    uuid_strs: List[str] = []
 
-    uuid_str = str(member_in.identification_uuid)
+    for member_in in members_in:
+        email_key = member_in.email_parent.lower()
+        if email_key not in verified_parents:
+            verified_parents[email_key] = verify_parent_ownership(db, member_in.email_parent, current_user)
+
+        uuid_str = str(member_in.identification_uuid)
+        if uuid_str in seen_uuids:
+            raise AppHTTPException(error_code=ErrorCode.FAMILY_MEMBER_ALREADY_EXISTS)
+        seen_uuids.add(uuid_str)
+        uuid_strs.append(uuid_str)
+
     existing_member = (
         db.query(FamilyMember)
-        .filter(FamilyMember.identification_uuid == uuid_str)
+        .filter(FamilyMember.identification_uuid.in_(uuid_strs))
         .first()
     )
     if existing_member:
         raise AppHTTPException(error_code=ErrorCode.FAMILY_MEMBER_ALREADY_EXISTS)
 
-    member = FamilyMember(
-        identification_uuid=uuid_str,
-        email_parent=parent_user.email_parent,
-        name_family=member_in.name_family,
-        member_name=member_in.member_name,
-        avatar_name=member_in.avatar_name,
-        parent_id=parent_user.id,
-    )
-    db.add(member)
-    db.commit()
-    db.refresh(member)
+    created_members: List[FamilyMember] = []
+    for member_in, uuid_str in zip(members_in, uuid_strs):
+        parent_user = verified_parents[member_in.email_parent.lower()]
+        created_members.append(
+            FamilyMember(
+                identification_uuid=uuid_str,
+                email_parent=parent_user.email_parent,
+                name_family=member_in.name_family,
+                member_name=member_in.member_name,
+                avatar_name=member_in.avatar_name,
+                parent_id=parent_user.id,
+            )
+        )
 
-    record_activity(
-        db,
-        parent_id=current_user.id,
-        email_parent=current_user.email_parent,
-        member_id=member.identification_uuid,
-        action="CREATE_MEMBER",
-        entity_type="family_members",
-        entity_id=member.identification_uuid,
-        details=f"Miembro creado: '{member.member_name}' (avatar='{member.avatar_name}')",
-    )
-    return member
+    db.add_all(created_members)
+    db.commit()
+    for member in created_members:
+        db.refresh(member)
+
+    responses = [FamilyMemberResponse.model_validate(member) for member in created_members]
+
+    for member in responses:
+        record_activity(
+            db,
+            parent_id=current_user.id,
+            email_parent=current_user.email_parent,
+            member_id=str(member.identification_uuid),
+            action="CREATE_MEMBER",
+            entity_type="family_members",
+            entity_id=str(member.identification_uuid),
+            details=f"Miembro creado: '{member.member_name}' (avatar='{member.avatar_name}')",
+        )
+
+    return responses
 
 
 @router.get(

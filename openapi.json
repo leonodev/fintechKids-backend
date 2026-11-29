@@ -1046,9 +1046,9 @@
         "tags": [
           "6. Family Members"
         ],
-        "summary": "Create a new family member",
-        "description": "Registers a new family member receiving `email_parent`, `identification_uuid` (UUID), `member_name`, `avatar_name`, and `name_family`. Linked via foreign key (`parent_id`) to the parent account in `users` (JWT Protected).",
-        "operationId": "create_family_member_api_v1_family_members_post",
+        "summary": "Create one or more family members",
+        "description": "Registers one or more family members in a single atomic transaction. Always receives a non-empty JSON array of objects containing `email_parent`, `identification_uuid` (UUID), `member_name`, `avatar_name`, and `name_family`, and always returns the created array linked via foreign key (`parent_id`) to the parent account in `users` (JWT Protected).",
+        "operationId": "create_family_members_api_v1_family_members_post",
         "security": [
           {
             "OAuth2Password": []
@@ -1062,7 +1062,13 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/FamilyMemberCreate"
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/FamilyMemberCreate"
+                },
+                "minItems": 1,
+                "description": "Non-empty JSON array of family members to register",
+                "title": "Members In"
               }
             }
           }
@@ -1073,7 +1079,11 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/FamilyMemberResponse"
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/FamilyMemberResponse"
+                  },
+                  "title": "Response Create Family Members Api V1 Family Members Post"
                 }
               }
             }

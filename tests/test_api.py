@@ -130,21 +130,65 @@ def test_full_auth_and_crud_flow():
     assert me_res.status_code == 200
     assert me_res.json()["name_family"] == "Familia León"
 
-    # 3.1 Crear un miembro de la familia vinculado al padre y a su name_family
+    # 3.1 Crear miembros de la familia en array (validando [] -> 422, duplicados -> 400, y creación múltiple -> 201)
+    empty_members_res = client.post(
+        "/api/v1/family-members",
+        headers=headers,
+        json=[],
+    )
+    assert empty_members_res.status_code == 422
+    assert empty_members_res.json()["error_code"] == "VALIDATION_ERROR"
+
     member_uuid = "550e8400-e29b-41d4-a716-446655440000"
+    member_uuid_2 = "550e8400-e29b-41d4-a716-446655440099"
+    dup_uuid_res = client.post(
+        "/api/v1/family-members",
+        headers=headers,
+        json=[
+            {
+                "email_parent": "fredy@fhk.app",
+                "identification_uuid": member_uuid,
+                "member_name": "Mateo León",
+                "avatar_name": "avatar_lion_01",
+                "name_family": me_res.json()["name_family"],
+            },
+            {
+                "email_parent": "fredy@fhk.app",
+                "identification_uuid": member_uuid,
+                "member_name": "Mateo Duplicado",
+                "avatar_name": "avatar_lion_01",
+                "name_family": me_res.json()["name_family"],
+            },
+        ],
+    )
+    assert dup_uuid_res.status_code == 400
+    assert dup_uuid_res.json()["error_code"] == "FAMILY_MEMBER_ALREADY_EXISTS"
+
     create_member_res = client.post(
         "/api/v1/family-members",
         headers=headers,
-        json={
-            "email_parent": "fredy@fhk.app",
-            "identification_uuid": member_uuid,
-            "member_name": "Mateo León",
-            "avatar_name": "avatar_lion_01",
-            "name_family": me_res.json()["name_family"],
-        },
+        json=[
+            {
+                "email_parent": "fredy@fhk.app",
+                "identification_uuid": member_uuid,
+                "member_name": "Mateo León",
+                "avatar_name": "avatar_lion_01",
+                "name_family": me_res.json()["name_family"],
+            },
+            {
+                "email_parent": "fredy@fhk.app",
+                "identification_uuid": member_uuid_2,
+                "member_name": "Lucas León",
+                "avatar_name": "avatar_panda_01",
+                "name_family": me_res.json()["name_family"],
+            },
+        ],
     )
     assert create_member_res.status_code == 201
-    member_data = create_member_res.json()
+    created_members = create_member_res.json()
+    assert isinstance(created_members, list)
+    assert len(created_members) == 2
+    member_data = created_members[0]
     assert member_data["identification_uuid"] == member_uuid
     assert member_data["member_name"] == "Mateo León"
     assert member_data["name_family"] == "Familia León"
@@ -153,7 +197,7 @@ def test_full_auth_and_crud_flow():
     # 3.2 Listar miembros de la familia
     list_members_res = client.get("/api/v1/family-members", headers=headers)
     assert list_members_res.status_code == 200
-    assert len(list_members_res.json()) == 1
+    assert len(list_members_res.json()) == 2
 
     # 3.3 Editar nombre y avatar de un miembro de la familia por su identification_uuid
     patch_member_res = client.patch(
@@ -169,13 +213,19 @@ def test_full_auth_and_crud_flow():
     assert patched_member["member_name"] == "Mateo León Editado"
     assert patched_member["avatar_name"] == "avatar_tiger_02"
 
-    # 3.4 Eliminar miembro de la familia por su identification_uuid
+    # 3.4 Eliminar miembros de la familia por su identification_uuid
     delete_member_res = client.delete(
         f"/api/v1/family-members/{member_uuid}",
         headers=headers,
     )
     assert delete_member_res.status_code == 200
     assert delete_member_res.json()["identification_uuid"] == member_uuid
+
+    delete_member_2_res = client.delete(
+        f"/api/v1/family-members/{member_uuid_2}",
+        headers=headers,
+    )
+    assert delete_member_2_res.status_code == 200
 
     list_after_del = client.get("/api/v1/family-members", headers=headers)
     assert list_after_del.status_code == 200
@@ -208,19 +258,22 @@ def test_full_auth_and_crud_flow():
     assert list_goals_res.status_code == 200
     assert len(list_goals_res.json()) == 1
 
-    # 3.6.1 Crear nuevamente un miembro para asignarle la meta creada por el padre
+    # 3.6.1 Crear nuevamente un miembro (en array) para asignarle la meta creada por el padre
     member_for_goal_uuid = "660e8400-e29b-41d4-a716-446655440111"
-    client.post(
+    create_goal_member_res = client.post(
         "/api/v1/family-members",
         headers=headers,
-        json={
-            "email_parent": "fredy@fhk.app",
-            "identification_uuid": member_for_goal_uuid,
-            "member_name": "Sofía León",
-            "avatar_name": "avatar_unicorn_01",
-            "name_family": "Familia León",
-        },
+        json=[
+            {
+                "email_parent": "fredy@fhk.app",
+                "identification_uuid": member_for_goal_uuid,
+                "member_name": "Sofía León",
+                "avatar_name": "avatar_unicorn_01",
+                "name_family": "Familia León",
+            }
+        ],
     )
+    assert create_goal_member_res.status_code == 201
 
     # 3.6.2 Asignar / Crear una meta para un miembro de la familia (POST /api/v1/member-goals)
     goal_id = goal_data["id"]
