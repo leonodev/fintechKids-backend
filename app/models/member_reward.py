@@ -40,6 +40,7 @@ class MemberReward(Base, TimestampMixin):
     parent_email: Mapped[str] = mapped_column(String(255), index=True, nullable=False)
     name_reward: Mapped[str] = mapped_column(String(255), nullable=False)
     name_task: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    ticket_code: Mapped[Optional[str]] = mapped_column(String(32), nullable=True, index=True)
     claimed_value: Mapped[str] = mapped_column(String(100), nullable=False)
     state: Mapped[str] = mapped_column(String(20), default="PENDING", nullable=False, index=True)
     parent_id: Mapped[int] = mapped_column(Integer, ForeignKey("users.id"), nullable=False, index=True)

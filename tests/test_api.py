@@ -869,6 +869,7 @@ def test_forgot_password_production_email_delivery(monkeypatch):
     assert sent["json"]["to"] == ["fredy@fhk.app"]
 
     # Extract 6-digit code from the plain text body and verify /reset-password accepts it
+    import html
     import re
 
     match = re.search(r"\b(\d{6})\b", sent["json"]["text"])
@@ -1041,3 +1042,133 @@ def test_member_rewards_schema_migration_idempotent():
     columns = {col["name"] for col in inspect(legacy_engine).get_columns("member_rewards")}
     assert "task_id" in columns
     assert "name_task" in columns
+    assert "ticket_code" in columns
+
+
+def test_redeem_task_for_reward_sends_golden_ticket_and_persists_pending(monkeypatch):
+    import html
+    import re
+    from app.core import email as email_module
+    from app.core.config import settings
+
+    login_res = client.post(
+        "/api/v1/auth/login",
+        json={
+            "email_parent": "fredy@fhk.app",
+            "password": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+        },
+    )
+    assert login_res.status_code == 200
+    headers = {"Authorization": f"Bearer {login_res.json()['access_token']}"}
+
+    # Get existing family member & create task + reward
+    members_res = client.get("/api/v1/family-members", headers=headers)
+    assert members_res.status_code == 200
+    member = members_res.json()[0]
+    member_uuid = member["identification_uuid"]
+
+    task_res = client.post(
+        "/api/v1/tasks",
+        headers=headers,
+        json={
+            "name": "Recoger los juguetes",
+            "time_granted": "00:30:00",
+            "coins_granted": 50,
+            "email_parent": "fredy@fhk.app",
+            "description": "Guardar todos los juguetes en su caja.",
+        },
+    )
+    assert task_res.status_code == 201
+    task_id = task_res.json()["id"]
+
+    reward_res = client.post(
+        "/api/v1/rewards",
+        headers=headers,
+        json={
+            "name": "Helado de chocolate",
+            "time_required": "01:00:00",
+            "coins_required": 50,
+            "email_parent": "fredy@fhk.app",
+        },
+    )
+    assert reward_res.status_code == 201
+    reward_id = reward_res.json()["id"]
+
+    captured_emails = []
+
+    class DummyResponse:
+        def __init__(self, status_code: int, text: str = "{}"):
+            self.status_code = status_code
+            self.text = text
+
+    def fake_post_success(url, *, headers=None, json=None, timeout=None):
+        captured_emails.append({"url": url, "headers": headers, "json": json})
+        return DummyResponse(200, '{"id": "email_ticket_1"}')
+
+    monkeypatch.setattr(settings, "RESEND_API_KEY", "re_test_ticket_key")
+    monkeypatch.setattr(settings, "EMAIL_FROM", "FintechKids <onboarding@resend.dev>")
+    monkeypatch.setattr(email_module.httpx, "post", fake_post_success)
+
+    # 1. Redeem task for reward -> sends Golden Ticket & saves PENDING in member_rewards
+    redeem_res = client.post(
+        "/api/v1/member-rewards/redeem",
+        headers=headers,
+        json={
+            "member_id": member_uuid,
+            "parent_email": "fredy@fhk.app",
+            "task_id": task_id,
+            "reward_id": reward_id,
+            "claimed_value": "50 coins",
+        },
+    )
+    assert redeem_res.status_code == 201
+    redeem_data = redeem_res.json()
+    assert re.match(r"^FHK-\d{15}$", redeem_data["ticket_code"]) is not None
+    assert redeem_data["ticket_code"] in redeem_data["barcode_url"]
+    assert "Time:" in redeem_data["formatted_date"]
+    assert redeem_data["email_sent"] is True
+
+    mr = redeem_data["member_reward"]
+    assert mr["state"] == "PENDING"
+    assert mr["ticket_code"] == redeem_data["ticket_code"]
+    assert mr["name_reward"] == "Helado de chocolate"
+    assert mr["name_task"] == "Recoger los juguetes"
+    assert mr["member"]["identification_uuid"] == member_uuid
+
+    assert len(captured_emails) == 1
+    sent_json = captured_emails[0]["json"]
+    assert sent_json["to"] == ["fredy@fhk.app"]
+    assert member["member_name"] in sent_json["subject"]
+    assert member["member_name"] in sent_json["html"]
+    assert "Recoger los juguetes" in sent_json["html"]
+    assert "Helado de chocolate" in sent_json["html"]
+    assert redeem_data["ticket_code"] in sent_json["html"]
+    assert html.escape(redeem_data["barcode_url"], quote=True) in sent_json["html"]
+
+    # 2. Verify pending reward is listed in GET /api/v1/member-rewards?state=PENDING
+    pending_res = client.get("/api/v1/member-rewards?state=PENDING", headers=headers)
+    assert pending_res.status_code == 200
+    pending_list = pending_res.json()
+    assert any(item["id"] == mr["id"] and item["ticket_code"] == redeem_data["ticket_code"] for item in pending_list)
+
+    # 3. If Resend fails (e.g. unverified domain 403), DB row is STILL persisted as PENDING with email_sent=False
+    def fake_post_fail(url, *, headers=None, json=None, timeout=None):
+        return DummyResponse(403, '{"message": "Domain not verified"}')
+
+    monkeypatch.setattr(email_module.httpx, "post", fake_post_fail)
+    redeem_fallback_res = client.post(
+        "/api/v1/member-rewards/redeem",
+        headers=headers,
+        json={
+            "member_id": member_uuid,
+            "parent_email": "fredy@fhk.app",
+            "task_id": task_id,
+            "reward_id": reward_id,
+            "claimed_value": "50 coins",
+        },
+    )
+    assert redeem_fallback_res.status_code == 201
+    fallback_data = redeem_fallback_res.json()
+    assert fallback_data["email_sent"] is False
+    assert fallback_data["member_reward"]["state"] == "PENDING"
+    assert re.match(r"^FHK-\d{15}$", fallback_data["ticket_code"]) is not None

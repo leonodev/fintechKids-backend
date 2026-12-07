@@ -28,3 +28,13 @@ def ensure_schema_compatibility(target_engine: Engine) -> None:
                 conn.execute(
                     text("ALTER TABLE member_rewards ADD COLUMN name_task VARCHAR(255)")
                 )
+            if "ticket_code" not in existing_columns:
+                conn.execute(
+                    text("ALTER TABLE member_rewards ADD COLUMN ticket_code VARCHAR(32)")
+                )
+                conn.execute(
+                    text(
+                        "CREATE INDEX IF NOT EXISTS ix_member_rewards_ticket_code "
+                        "ON member_rewards (ticket_code)"
+                    )
+                )

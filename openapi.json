@@ -3921,6 +3921,167 @@
         }
       }
     },
+    "/api/v1/member-rewards/redeem": {
+      "post": {
+        "tags": [
+          "11. Member Rewards"
+        ],
+        "summary": "Redeem a completed task for a reward and send Golden Ticket email to parent",
+        "description": "Exchanges a completed task (`task_id`) for a reward (`reward_id` or `name_reward`), persists it in `member_rewards` as `PENDING` (pending delivery/payment by the parent) with a generated 15-digit Golden Ticket code (`FHK-...`) and Code128 barcode URL, and sends the Golden Ticket HTML email to `parent_email` via Resend (JWT Protected).",
+        "operationId": "redeem_task_for_reward_api_v1_member_rewards_redeem_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MemberRewardCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemberRewardRedeemResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Controlled error response(s) for HTTP 401",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "examples": {
+                  "INVALID_OR_EXPIRED_TOKEN": {
+                    "summary": "INVALID_OR_EXPIRED_TOKEN",
+                    "value": {
+                      "error_code": "INVALID_OR_EXPIRED_TOKEN",
+                      "detail": "Could not validate credentials or the access token has expired."
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Controlled error response(s) for HTTP 404",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "examples": {
+                  "PARENT_EMAIL_NOT_FOUND": {
+                    "summary": "PARENT_EMAIL_NOT_FOUND",
+                    "value": {
+                      "error_code": "PARENT_EMAIL_NOT_FOUND",
+                      "detail": "No registered family account was found with the provided parent email."
+                    }
+                  },
+                  "FAMILY_MEMBER_NOT_FOUND": {
+                    "summary": "FAMILY_MEMBER_NOT_FOUND",
+                    "value": {
+                      "error_code": "FAMILY_MEMBER_NOT_FOUND",
+                      "detail": "No family member was found with the provided UUID for this family."
+                    }
+                  },
+                  "TASK_NOT_FOUND": {
+                    "summary": "TASK_NOT_FOUND",
+                    "value": {
+                      "error_code": "TASK_NOT_FOUND",
+                      "detail": "No task was found with the provided task_id for this family."
+                    }
+                  },
+                  "REWARD_NOT_FOUND": {
+                    "summary": "REWARD_NOT_FOUND",
+                    "value": {
+                      "error_code": "REWARD_NOT_FOUND",
+                      "detail": "No parent reward was found with the provided reward_id for this family."
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Controlled error response(s) for HTTP 403",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "examples": {
+                  "PARENT_EMAIL_MISMATCH": {
+                    "summary": "PARENT_EMAIL_MISMATCH",
+                    "value": {
+                      "error_code": "PARENT_EMAIL_MISMATCH",
+                      "detail": "The provided parent email does not match the authenticated JWT account."
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Controlled error response(s) for HTTP 400",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "examples": {
+                  "REWARD_NAME_OR_ID_REQUIRED": {
+                    "summary": "REWARD_NAME_OR_ID_REQUIRED",
+                    "value": {
+                      "error_code": "REWARD_NAME_OR_ID_REQUIRED",
+                      "detail": "You must provide either reward_id (to resolve the name automatically) or name_reward."
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error (VALIDATION_ERROR)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "example": {
+                  "error_code": "VALIDATION_ERROR",
+                  "detail": "Request payload or parameter validation failed.",
+                  "errors": [
+                    {
+                      "type": "missing",
+                      "loc": [
+                        "body",
+                        "field_name"
+                      ],
+                      "msg": "Field required"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OAuth2Password": []
+          },
+          {
+            "BearerJWT": []
+          }
+        ]
+      }
+    },
     "/api/v1/member-rewards/{member_reward_id}": {
       "patch": {
         "tags": [
@@ -6186,6 +6347,55 @@
         ],
         "title": "MemberRewardDeleteResponse"
       },
+      "MemberRewardRedeemResponse": {
+        "properties": {
+          "ticket_code": {
+            "type": "string",
+            "title": "Ticket Code",
+            "description": "Generated 15-digit Golden Ticket code (`FHK-<15 digits>`)",
+            "examples": [
+              "FHK-482910384756120"
+            ]
+          },
+          "formatted_date": {
+            "type": "string",
+            "title": "Formatted Date",
+            "description": "Human-readable UTC date and time displayed on the Golden Ticket",
+            "examples": [
+              "December 7, 2026 Time: 12:45"
+            ]
+          },
+          "barcode_url": {
+            "type": "string",
+            "title": "Barcode Url",
+            "description": "Code128 barcode image URL generated for the Golden Ticket",
+            "examples": [
+              "https://bwipjs-api.metafloor.com/?bcid=code128&text=FHK-482910384756120&includetext=false&scale=3&height=10&backgroundcolor=ffffff"
+            ]
+          },
+          "email_sent": {
+            "type": "boolean",
+            "title": "Email Sent",
+            "description": "`true` if the Golden Ticket email was successfully dispatched via Resend to `parent_email`",
+            "examples": [
+              true
+            ]
+          },
+          "member_reward": {
+            "$ref": "#/components/schemas/MemberRewardResponse",
+            "description": "Persisted pending reward record in `member_rewards` with nested `member` and `name_task`"
+          }
+        },
+        "type": "object",
+        "required": [
+          "ticket_code",
+          "formatted_date",
+          "barcode_url",
+          "email_sent",
+          "member_reward"
+        ],
+        "title": "MemberRewardRedeemResponse"
+      },
       "MemberRewardResponse": {
         "properties": {
           "id": {
@@ -6222,6 +6432,18 @@
             ],
             "title": "Task Id",
             "description": "ID of the completed task that unlocked this reward"
+          },
+          "ticket_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ticket Code",
+            "description": "Generated Golden Ticket code (e.g. `FHK-123456789012345`)"
           },
           "parent_email": {
             "type": "string",
