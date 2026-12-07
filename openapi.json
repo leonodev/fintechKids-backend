@@ -2542,76 +2542,6 @@
       }
     },
     "/api/v1/rewards": {
-      "get": {
-        "tags": [
-          "9. Parent Rewards"
-        ],
-        "summary": "List rewards created by the parent",
-        "description": "Retrieves all rewards registered by the authenticated parent (JWT Protected).",
-        "operationId": "list_rewards_api_v1_rewards_get",
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/RewardResponse"
-                  },
-                  "type": "array",
-                  "title": "Response List Rewards Api V1 Rewards Get"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Controlled error response(s) for HTTP 401",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                },
-                "examples": {
-                  "INVALID_OR_EXPIRED_TOKEN": {
-                    "summary": "INVALID_OR_EXPIRED_TOKEN",
-                    "value": {
-                      "error_code": "INVALID_OR_EXPIRED_TOKEN",
-                      "detail": "Could not validate credentials or the access token has expired."
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Controlled error response(s) for HTTP 403",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                },
-                "examples": {
-                  "ACCOUNT_INACTIVE": {
-                    "summary": "ACCOUNT_INACTIVE",
-                    "value": {
-                      "error_code": "ACCOUNT_INACTIVE",
-                      "detail": "The family account is currently inactive."
-                    }
-                  }
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "OAuth2Password": []
-          },
-          {
-            "BearerJWT": []
-          }
-        ]
-      },
       "post": {
         "tags": [
           "9. Parent Rewards"
@@ -2619,15 +2549,23 @@
         "summary": "Create a new parent reward",
         "description": "Registers a new reward created by the parent receiving `name`, `time_required`, `coins_required`, and `email_parent`. The `created_at` field is auto-generated in UTC and linked via foreign key (`parent_id`) to the parent account in `users` (JWT Protected).",
         "operationId": "create_reward_api_v1_rewards_post",
+        "security": [
+          {
+            "OAuth2Password": []
+          },
+          {
+            "BearerJWT": []
+          }
+        ],
         "requestBody": {
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/RewardCreate"
               }
             }
-          },
-          "required": true
+          }
         },
         "responses": {
           "201": {
@@ -2644,9 +2582,6 @@
             "description": "Controlled error response(s) for HTTP 401",
             "content": {
               "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                },
                 "examples": {
                   "INVALID_OR_EXPIRED_TOKEN": {
                     "summary": "INVALID_OR_EXPIRED_TOKEN",
@@ -2655,6 +2590,9 @@
                       "detail": "Could not validate credentials or the access token has expired."
                     }
                   }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }
@@ -2663,9 +2601,6 @@
             "description": "Controlled error response(s) for HTTP 404",
             "content": {
               "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                },
                 "examples": {
                   "PARENT_EMAIL_NOT_FOUND": {
                     "summary": "PARENT_EMAIL_NOT_FOUND",
@@ -2674,6 +2609,9 @@
                       "detail": "No registered family account was found with the provided parent email."
                     }
                   }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }
@@ -2682,9 +2620,6 @@
             "description": "Controlled error response(s) for HTTP 403",
             "content": {
               "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                },
                 "examples": {
                   "PARENT_EMAIL_MISMATCH": {
                     "summary": "PARENT_EMAIL_MISMATCH",
@@ -2693,6 +2628,9 @@
                       "detail": "The provided parent email does not match the authenticated JWT account."
                     }
                   }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }
@@ -2721,7 +2659,15 @@
               }
             }
           }
-        },
+        }
+      },
+      "get": {
+        "tags": [
+          "9. Parent Rewards"
+        ],
+        "summary": "List rewards created by the parent",
+        "description": "Retrieves all rewards registered by the authenticated parent (JWT Protected).",
+        "operationId": "list_rewards_api_v1_rewards_get",
         "security": [
           {
             "OAuth2Password": []
@@ -2729,7 +2675,115 @@
           {
             "BearerJWT": []
           }
-        ]
+        ],
+        "parameters": [
+          {
+            "name": "email_parent",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Parent email (`email_parent`). Optional since results are automatically filtered by the JWT token's family.",
+              "examples": [
+                "parent@fhk.app"
+              ],
+              "title": "Email Parent"
+            },
+            "description": "Parent email (`email_parent`). Optional since results are automatically filtered by the JWT token's family."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/RewardResponse"
+                  },
+                  "title": "Response List Rewards Api V1 Rewards Get"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Controlled error response(s) for HTTP 401",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "INVALID_OR_EXPIRED_TOKEN": {
+                    "summary": "INVALID_OR_EXPIRED_TOKEN",
+                    "value": {
+                      "error_code": "INVALID_OR_EXPIRED_TOKEN",
+                      "detail": "Could not validate credentials or the access token has expired."
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Controlled error response(s) for HTTP 403",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "ACCOUNT_INACTIVE": {
+                    "summary": "ACCOUNT_INACTIVE",
+                    "value": {
+                      "error_code": "ACCOUNT_INACTIVE",
+                      "detail": "The family account is currently inactive."
+                    }
+                  },
+                  "PARENT_EMAIL_MISMATCH": {
+                    "summary": "PARENT_EMAIL_MISMATCH",
+                    "value": {
+                      "error_code": "PARENT_EMAIL_MISMATCH",
+                      "detail": "The provided parent email does not match the authenticated JWT account."
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error (VALIDATION_ERROR)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "example": {
+                  "error_code": "VALIDATION_ERROR",
+                  "detail": "Request payload or parameter validation failed.",
+                  "errors": [
+                    {
+                      "type": "missing",
+                      "loc": [
+                        "body",
+                        "field_name"
+                      ],
+                      "msg": "Field required"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/rewards/{reward_id}": {

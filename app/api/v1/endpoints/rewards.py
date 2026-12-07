@@ -1,8 +1,8 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
-from typing import List
-from fastapi import APIRouter, Depends, status
+from typing import List, Optional
+from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, verify_parent_ownership
@@ -72,12 +72,24 @@ def create_reward(
     response_model=List[RewardResponse],
     summary="List rewards created by the parent",
     description="Retrieves all rewards registered by the authenticated parent (JWT Protected).",
-    responses=api_error_responses(ErrorCode.INVALID_OR_EXPIRED_TOKEN, ErrorCode.ACCOUNT_INACTIVE),
+    responses=api_error_responses(
+        ErrorCode.INVALID_OR_EXPIRED_TOKEN,
+        ErrorCode.ACCOUNT_INACTIVE,
+        ErrorCode.PARENT_EMAIL_MISMATCH,
+    ),
 )
 def list_rewards(
+    email_parent: Optional[str] = Query(
+        default=None,
+        description="Parent email (`email_parent`). Optional since results are automatically filtered by the JWT token's family.",
+        examples=["parent@fhk.app"],
+    ),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ) -> List[Reward]:
+    if email_parent and email_parent.lower() != current_user.email_parent.lower():
+        raise AppHTTPException(error_code=ErrorCode.PARENT_EMAIL_MISMATCH)
+
     return (
         db.query(Reward)
         .filter(Reward.parent_id == current_user.id)

@@ -415,10 +415,22 @@ def test_full_auth_and_crud_flow():
     assert reward_data["email_parent"] == "fredy@fhk.app"
     assert "created_at" in reward_data and reward_data["created_at"] is not None
 
-    # 3.6.10 Listar recompensas del padre (GET /api/v1/rewards)
-    list_rewards_res = client.get("/api/v1/rewards", headers=headers)
+    # 3.6.10 Listar recompensas del padre (GET /api/v1/rewards con y sin ?email_parent=)
+    list_rewards_res = client.get(
+        "/api/v1/rewards",
+        params={"email_parent": "fredy@fhk.app"},
+        headers=headers,
+    )
     assert list_rewards_res.status_code == 200
     assert len(list_rewards_res.json()) == 1
+
+    mismatch_rewards_res = client.get(
+        "/api/v1/rewards",
+        params={"email_parent": "otro@fhk.app"},
+        headers=headers,
+    )
+    assert mismatch_rewards_res.status_code == 403
+    assert mismatch_rewards_res.json()["error_code"] == "PARENT_EMAIL_MISMATCH"
 
     # 3.6.11 Editar recompensa del padre (PATCH /api/v1/rewards/{reward_id})
     reward_id = reward_data["id"]
