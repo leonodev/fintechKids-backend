@@ -3214,6 +3214,151 @@
         }
       }
     },
+    "/api/v1/member-goals/{member_id}": {
+      "get": {
+        "tags": [
+          "10. Member Goals"
+        ],
+        "summary": "List goals assigned to a specific family member by member_id",
+        "description": "Retrieves all goals assigned to a specific family member identified by `member_id` (UUID), verifying that the member exists and belongs to the authenticated parent (JWT Protected).",
+        "operationId": "list_goals_for_member_api_v1_member_goals__member_id__get",
+        "security": [
+          {
+            "OAuth2Password": []
+          },
+          {
+            "BearerJWT": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "member_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Member Id"
+            }
+          },
+          {
+            "name": "goal_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Optionally filter by the parent's base goal ID",
+              "title": "Goal Id"
+            },
+            "description": "Optionally filter by the parent's base goal ID"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/MemberGoalResponse"
+                  },
+                  "title": "Response List Goals For Member Api V1 Member Goals  Member Id  Get"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Controlled error response(s) for HTTP 401",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "INVALID_OR_EXPIRED_TOKEN": {
+                    "summary": "INVALID_OR_EXPIRED_TOKEN",
+                    "value": {
+                      "error_code": "INVALID_OR_EXPIRED_TOKEN",
+                      "detail": "Could not validate credentials or the access token has expired."
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Controlled error response(s) for HTTP 403",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "ACCOUNT_INACTIVE": {
+                    "summary": "ACCOUNT_INACTIVE",
+                    "value": {
+                      "error_code": "ACCOUNT_INACTIVE",
+                      "detail": "The family account is currently inactive."
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Controlled error response(s) for HTTP 404",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "FAMILY_MEMBER_NOT_FOUND": {
+                    "summary": "FAMILY_MEMBER_NOT_FOUND",
+                    "value": {
+                      "error_code": "FAMILY_MEMBER_NOT_FOUND",
+                      "detail": "No family member was found with the provided UUID for this family."
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error (VALIDATION_ERROR)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "example": {
+                  "error_code": "VALIDATION_ERROR",
+                  "detail": "Request payload or parameter validation failed.",
+                  "errors": [
+                    {
+                      "type": "missing",
+                      "loc": [
+                        "body",
+                        "field_name"
+                      ],
+                      "msg": "Field required"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/member-goals/{member_goal_id}": {
       "patch": {
         "tags": [

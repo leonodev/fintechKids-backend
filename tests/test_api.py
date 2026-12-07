@@ -301,13 +301,28 @@ def test_full_auth_and_crud_flow():
     assert mg_data["name"] == "Lectura diaria"
     assert "created_at" in mg_data and mg_data["created_at"] is not None
 
-    # 3.6.3 Consultar metas del miembro
+    # 3.6.3 Consultar metas del miembro (por query param y por path param GET /api/v1/member-goals/{member_id})
     list_mg_res = client.get(
         f"/api/v1/member-goals?member_id={member_for_goal_uuid}",
         headers=headers,
     )
     assert list_mg_res.status_code == 200
     assert len(list_mg_res.json()) == 1
+
+    member_goals_by_id_res = client.get(
+        f"/api/v1/member-goals/{member_for_goal_uuid}",
+        headers=headers,
+    )
+    assert member_goals_by_id_res.status_code == 200
+    assert len(member_goals_by_id_res.json()) == 1
+    assert member_goals_by_id_res.json()[0]["member_id"] == member_for_goal_uuid
+
+    missing_member_goals_res = client.get(
+        "/api/v1/member-goals/00000000-0000-0000-0000-000000000000",
+        headers=headers,
+    )
+    assert missing_member_goals_res.status_code == 404
+    assert missing_member_goals_res.json()["error_code"] == "FAMILY_MEMBER_NOT_FOUND"
 
     # 3.6.4 Actualizar progreso (accumulated_value) de la meta del miembro
     member_goal_id = mg_data["id"]

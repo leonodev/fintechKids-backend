@@ -130,6 +130,50 @@ def list_member_goals(
     return query.order_by(MemberGoal.created_at.desc()).all()
 
 
+@router.get(
+    "/{member_id}",
+    response_model=List[MemberGoalResponse],
+    summary="List goals assigned to a specific family member by member_id",
+    description=(
+        "Retrieves all goals assigned to a specific family member identified by `member_id` (UUID), "
+        "verifying that the member exists and belongs to the authenticated parent (JWT Protected)."
+    ),
+    responses=api_error_responses(
+        ErrorCode.INVALID_OR_EXPIRED_TOKEN,
+        ErrorCode.ACCOUNT_INACTIVE,
+        ErrorCode.FAMILY_MEMBER_NOT_FOUND,
+    ),
+)
+def list_goals_for_member(
+    member_id: UUID,
+    goal_id: Optional[int] = Query(
+        default=None,
+        description="Optionally filter by the parent's base goal ID",
+    ),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+) -> List[MemberGoal]:
+    member_uuid_str = str(member_id)
+    family_member = (
+        db.query(FamilyMember)
+        .filter(
+            FamilyMember.identification_uuid == member_uuid_str,
+            FamilyMember.parent_id == current_user.id,
+        )
+        .first()
+    )
+    if not family_member:
+        raise AppHTTPException(error_code=ErrorCode.FAMILY_MEMBER_NOT_FOUND)
+
+    query = db.query(MemberGoal).filter(
+        MemberGoal.parent_id == current_user.id,
+        MemberGoal.member_id == member_uuid_str,
+    )
+    if goal_id is not None:
+        query = query.filter(MemberGoal.goal_id == goal_id)
+    return query.order_by(MemberGoal.created_at.desc()).all()
+
+
 @router.patch(
     "/{member_goal_id}",
     response_model=MemberGoalResponse,
