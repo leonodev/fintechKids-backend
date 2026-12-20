@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Optional
 from uuid import UUID
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 class MemberBalanceCreate(BaseModel):
@@ -53,3 +53,41 @@ class MemberBalanceResponse(BaseModel):
     updated_at: datetime = Field(..., description="Last update UTC timestamp")
 
     model_config = ConfigDict(from_attributes=True)
+
+
+class MemberBalanceTransferRequest(BaseModel):
+    from_member_id: UUID = Field(
+        ...,
+        description="UUID of the source family member (`identification_uuid`) transferring balance",
+        examples=["550e8400-e29b-41d4-a716-446655440000"],
+    )
+    to_member_id: UUID = Field(
+        ...,
+        description="UUID of the destination family member (`identification_uuid`) receiving balance",
+        examples=["660e8400-e29b-41d4-a716-446655440111"],
+    )
+    coins: Optional[int] = Field(
+        default=None,
+        gt=0,
+        description="Optional positive integer amount of coins to transfer",
+        examples=[50],
+    )
+    hours: Optional[int] = Field(
+        default=None,
+        gt=0,
+        description="Optional positive integer amount of hours to transfer",
+        examples=[2],
+    )
+
+    @model_validator(mode="after")
+    def validate_at_least_one_asset(self) -> "MemberBalanceTransferRequest":
+        if self.coins is None and self.hours is None:
+            raise ValueError("At least one of 'coins' or 'hours' must be provided and greater than 0.")
+        return self
+
+
+class MemberBalanceTransferResponse(BaseModel):
+    transferred_coins: int = Field(..., description="Amount of coins transferred (0 if only hours were transferred)")
+    transferred_hours: int = Field(..., description="Amount of hours transferred (0 if only coins were transferred)")
+    from_balance: MemberBalanceResponse = Field(..., description="Updated balance of the source family member")
+    to_balance: MemberBalanceResponse = Field(..., description="Updated balance of the destination family member")

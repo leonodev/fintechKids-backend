@@ -29,9 +29,24 @@ from app.schemas.auth import (
     ResetPasswordResponse,
     TokenResponse,
 )
-from app.schemas.user import UserCreate, UserResponse
+from app.schemas.user import SubscriptionPlanEnum, UserCreate, UserResponse
 
 router = APIRouter()
+
+
+def _build_token_response(user: User) -> TokenResponse:
+    return TokenResponse(
+        access_token=create_access_token(
+            user.id,
+            extra_claims={"email_parent": user.email_parent, "name_family": user.name_family, "role": user.role},
+        ),
+        refresh_token=create_refresh_token(user.id),
+        token_type="bearer",
+        expires_in_minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES,
+        approve_pin=user.approve_pin,
+        name_family=user.name_family,
+        plan=SubscriptionPlanEnum(user.plan or "free"),
+    )
 
 
 @router.post(
@@ -59,6 +74,7 @@ def register_user(user_in: UserCreate, db: Session = Depends(get_db)) -> User:
         approve_pin=user_in.approve_pin,
         is_active=True,
         role="parent",
+        plan=SubscriptionPlanEnum.FREE.value,
     )
     db.add(user)
     db.commit()
@@ -93,17 +109,7 @@ def login_json(credentials: LoginRequest, db: Session = Depends(get_db)) -> Toke
     if not user.is_active:
         raise AppHTTPException(error_code=ErrorCode.ACCOUNT_INACTIVE)
 
-    return TokenResponse(
-        access_token=create_access_token(
-            user.id,
-            extra_claims={"email_parent": user.email_parent, "name_family": user.name_family, "role": user.role},
-        ),
-        refresh_token=create_refresh_token(user.id),
-        token_type="bearer",
-        expires_in_minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES,
-        approve_pin=user.approve_pin,
-        name_family=user.name_family,
-    )
+    return _build_token_response(user)
 
 
 @router.post(
@@ -233,17 +239,7 @@ def login_oauth2_form(
         raise AppHTTPException(error_code=ErrorCode.INVALID_CREDENTIALS)
     if not user.is_active:
         raise AppHTTPException(error_code=ErrorCode.ACCOUNT_INACTIVE)
-    return TokenResponse(
-        access_token=create_access_token(
-            user.id,
-            extra_claims={"email_parent": user.email_parent, "name_family": user.name_family, "role": user.role},
-        ),
-        refresh_token=create_refresh_token(user.id),
-        token_type="bearer",
-        expires_in_minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES,
-        approve_pin=user.approve_pin,
-        name_family=user.name_family,
-    )
+    return _build_token_response(user)
 
 
 @router.post(
@@ -268,14 +264,4 @@ def refresh_access_token(body: RefreshTokenRequest, db: Session = Depends(get_db
     if not user.is_active:
         raise AppHTTPException(error_code=ErrorCode.ACCOUNT_INACTIVE)
 
-    return TokenResponse(
-        access_token=create_access_token(
-            user.id,
-            extra_claims={"email_parent": user.email_parent, "name_family": user.name_family, "role": user.role},
-        ),
-        refresh_token=create_refresh_token(user.id),
-        token_type="bearer",
-        expires_in_minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES,
-        approve_pin=user.approve_pin,
-        name_family=user.name_family,
-    )
+    return _build_token_response(user)

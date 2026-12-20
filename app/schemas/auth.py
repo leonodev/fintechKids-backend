@@ -4,6 +4,8 @@ from datetime import datetime
 from typing import Optional
 from pydantic import BaseModel, EmailStr, Field
 
+from app.schemas.user import SubscriptionPlanEnum
+
 
 class LoginRequest(BaseModel):
     email_parent: EmailStr = Field(
@@ -34,6 +36,11 @@ class TokenResponse(BaseModel):
     expires_in_minutes: int = Field(..., description="Access token expiration time in minutes")
     approve_pin: str = Field(..., description="Parental approval PIN stored for the authenticated family", examples=["1234"])
     name_family: str = Field(..., description="Family name stored for the authenticated parent account", examples=["Leon Family"])
+    plan: SubscriptionPlanEnum = Field(
+        default=SubscriptionPlanEnum.FREE,
+        description="Active family subscription plan (`free` or `premium`)",
+        examples=["free"],
+    )
 
 
 class ForgotPasswordRequest(BaseModel):

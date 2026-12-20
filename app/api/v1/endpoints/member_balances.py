@@ -1,12 +1,13 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
-from typing import List, Optional
+import re
+from typing import List, Optional, Tuple
 from uuid import UUID
 from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_current_user
+from app.api.deps import get_current_user, require_premium_user
 from app.core.audit import record_activity
 from app.core.errors import AppHTTPException, ErrorCode, api_error_responses
 from app.db.session import get_db
@@ -16,10 +17,71 @@ from app.models.user import User
 from app.schemas.member_balance import (
     MemberBalanceCreate,
     MemberBalanceResponse,
+    MemberBalanceTransferRequest,
+    MemberBalanceTransferResponse,
     MemberBalanceUpdate,
 )
 
 router = APIRouter()
+
+_TIME_UNIT_MULTIPLIERS: List[Tuple[Tuple[str, ...], int]] = [
+    (("month", "mes", "mois", "mesi"), 720),
+    (("week", "seman", "semain", "settim"), 168),
+    (("day", "día", "dia", "jour", "giorn"), 24),
+    (("hour", "ora", "heur", "ore"), 1),
+]
+
+
+def _parse_hours_from_balance(raw_time: str) -> int:
+    """Convert stored balance time strings ('00:00:00', '5 hours', '2 days') into integer hours."""
+    text = (raw_time or "").strip().lower()
+    if not text:
+        return 0
+    if ":" in text:
+        first_part = text.split(":", 1)[0]
+        return int(first_part) if first_part.isdigit() else 0
+
+    digits_match = re.search(r"\d+", text)
+    if not digits_match:
+        return 0
+    value = int(digits_match.group(0))
+
+    for keywords, multiplier in _TIME_UNIT_MULTIPLIERS:
+        if any(keyword in text for keyword in keywords):
+            return value * multiplier
+    return value
+
+
+def _get_or_init_member_balance(
+    db: Session,
+    member_uuid_str: str,
+    parent_id: int,
+    *,
+    commit_if_created: bool = True,
+) -> MemberBalance:
+    """Return existing MemberBalance or initialize a 0-balance record for the family member."""
+    balance = (
+        db.query(MemberBalance)
+        .filter(
+            MemberBalance.member_id == member_uuid_str,
+            MemberBalance.parent_id == parent_id,
+        )
+        .first()
+    )
+    if not balance:
+        balance = MemberBalance(
+            member_id=member_uuid_str,
+            coins_obtained=0,
+            time_obtained="00:00:00",
+            parent_id=parent_id,
+        )
+        db.add(balance)
+        if commit_if_created:
+            db.commit()
+            db.refresh(balance)
+        else:
+            db.flush()
+    return balance
 
 
 @router.post(
@@ -157,27 +219,133 @@ def get_member_balance(
     if not family_member:
         raise AppHTTPException(error_code=ErrorCode.FAMILY_MEMBER_NOT_FOUND)
 
-    balance = (
-        db.query(MemberBalance)
-        .filter(
-            MemberBalance.member_id == member_uuid_str,
-            MemberBalance.parent_id == current_user.id,
-        )
-        .first()
+    balance = _get_or_init_member_balance(
+        db,
+        member_uuid_str,
+        current_user.id,
+        commit_if_created=True,
     )
-    if not balance:
-        # Si el miembro aún no tenía registro de saldo, se inicializa en 0 para que la app siempre reciba un balance válido
-        balance = MemberBalance(
-            member_id=member_uuid_str,
-            coins_obtained=0,
-            time_obtained="00:00:00",
-            parent_id=current_user.id,
-        )
-        db.add(balance)
-        db.commit()
-        db.refresh(balance)
 
     return balance
+
+
+@router.post(
+    "/transfer",
+    response_model=MemberBalanceTransferResponse,
+    summary="Transfer coins and/or hours between two family members (Premium Plan Only)",
+    description=(
+        "Atomically transfers `coins` and/or `hours` from `from_member_id` to `to_member_id` within the same family. "
+        "Requires the authenticated family account to have an active `premium` subscription plan (`403 PREMIUM_PLAN_REQUIRED` "
+        "on `free` accounts) and sufficient balance in the source member (`400 INSUFFICIENT_BALANCE`)."
+    ),
+    responses=api_error_responses(
+        ErrorCode.INVALID_OR_EXPIRED_TOKEN,
+        ErrorCode.ACCOUNT_INACTIVE,
+        ErrorCode.PREMIUM_PLAN_REQUIRED,
+        ErrorCode.SAME_MEMBER_TRANSFER_NOT_ALLOWED,
+        ErrorCode.FAMILY_MEMBER_NOT_FOUND,
+        ErrorCode.INSUFFICIENT_BALANCE,
+    ),
+)
+def transfer_member_balance(
+    transfer_in: MemberBalanceTransferRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_premium_user),
+) -> MemberBalanceTransferResponse:
+    from_uuid_str = str(transfer_in.from_member_id)
+    to_uuid_str = str(transfer_in.to_member_id)
+
+    if from_uuid_str == to_uuid_str:
+        raise AppHTTPException(error_code=ErrorCode.SAME_MEMBER_TRANSFER_NOT_ALLOWED)
+
+    members = (
+        db.query(FamilyMember)
+        .filter(
+            FamilyMember.parent_id == current_user.id,
+            FamilyMember.identification_uuid.in_([from_uuid_str, to_uuid_str]),
+        )
+        .all()
+    )
+    members_by_uuid = {m.identification_uuid: m for m in members}
+    if from_uuid_str not in members_by_uuid or to_uuid_str not in members_by_uuid:
+        raise AppHTTPException(error_code=ErrorCode.FAMILY_MEMBER_NOT_FOUND)
+
+    from_balance = _get_or_init_member_balance(
+        db,
+        from_uuid_str,
+        current_user.id,
+        commit_if_created=False,
+    )
+    to_balance = _get_or_init_member_balance(
+        db,
+        to_uuid_str,
+        current_user.id,
+        commit_if_created=False,
+    )
+
+    transfer_coins = transfer_in.coins or 0
+    transfer_hours = transfer_in.hours or 0
+
+    if transfer_coins > 0 and from_balance.coins_obtained < transfer_coins:
+        raise AppHTTPException(
+            error_code=ErrorCode.INSUFFICIENT_BALANCE,
+            detail=(
+                f"Insufficient coins: source member has {from_balance.coins_obtained} coins, "
+                f"tried to transfer {transfer_coins}."
+            ),
+        )
+
+    from_hours = _parse_hours_from_balance(from_balance.time_obtained)
+    if transfer_hours > 0 and from_hours < transfer_hours:
+        raise AppHTTPException(
+            error_code=ErrorCode.INSUFFICIENT_BALANCE,
+            detail=(
+                f"Insufficient time balance: source member has {from_hours} hours, "
+                f"tried to transfer {transfer_hours}."
+            ),
+        )
+
+    now_utc = datetime.now(timezone.utc)
+    if transfer_coins > 0:
+        from_balance.coins_obtained -= transfer_coins
+        to_balance.coins_obtained += transfer_coins
+
+    if transfer_hours > 0:
+        to_hours = _parse_hours_from_balance(to_balance.time_obtained)
+        from_balance.time_obtained = f"{from_hours - transfer_hours} hours"
+        to_balance.time_obtained = f"{to_hours + transfer_hours} hours"
+
+    from_balance.updated_at = now_utc
+    to_balance.updated_at = now_utc
+
+    db.add(from_balance)
+    db.add(to_balance)
+    db.commit()
+    db.refresh(from_balance)
+    db.refresh(to_balance)
+
+    from_name = members_by_uuid[from_uuid_str].member_name
+    to_name = members_by_uuid[to_uuid_str].member_name
+    record_activity(
+        db,
+        parent_id=current_user.id,
+        email_parent=current_user.email_parent,
+        member_id=from_uuid_str,
+        action="TRANSFER_MEMBER_BALANCE",
+        entity_type="member_balances",
+        entity_id=to_uuid_str,
+        details=(
+            f"Transferencia de '{from_name}' a '{to_name}': "
+            f"coins={transfer_coins}, hours={transfer_hours}"
+        ),
+    )
+
+    return MemberBalanceTransferResponse(
+        transferred_coins=transfer_coins,
+        transferred_hours=transfer_hours,
+        from_balance=MemberBalanceResponse.model_validate(from_balance),
+        to_balance=MemberBalanceResponse.model_validate(to_balance),
+    )
 
 
 @router.patch(

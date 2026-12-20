@@ -39,6 +39,12 @@ class ErrorCode(str, Enum):
 
     # Member Balances
     MEMBER_BALANCE_NOT_FOUND = "MEMBER_BALANCE_NOT_FOUND"
+    SAME_MEMBER_TRANSFER_NOT_ALLOWED = "SAME_MEMBER_TRANSFER_NOT_ALLOWED"
+    INSUFFICIENT_BALANCE = "INSUFFICIENT_BALANCE"
+
+    # Subscription Plans
+    PREMIUM_PLAN_REQUIRED = "PREMIUM_PLAN_REQUIRED"
+    PLAN_UPDATE_FORBIDDEN_IN_PRODUCTION = "PLAN_UPDATE_FORBIDDEN_IN_PRODUCTION"
 
     # Generic / Validation / System
     EMAIL_SERVICE_NOT_CONFIGURED = "EMAIL_SERVICE_NOT_CONFIGURED"
@@ -137,6 +143,22 @@ ERROR_CATALOG: Dict[ErrorCode, Tuple[int, str]] = {
     ErrorCode.MEMBER_BALANCE_NOT_FOUND: (
         status.HTTP_404_NOT_FOUND,
         "No balance record was found for the provided member_id.",
+    ),
+    ErrorCode.SAME_MEMBER_TRANSFER_NOT_ALLOWED: (
+        status.HTTP_400_BAD_REQUEST,
+        "Source and destination family members must be different.",
+    ),
+    ErrorCode.INSUFFICIENT_BALANCE: (
+        status.HTTP_400_BAD_REQUEST,
+        "The source family member does not have enough balance for this transfer.",
+    ),
+    ErrorCode.PREMIUM_PLAN_REQUIRED: (
+        status.HTTP_403_FORBIDDEN,
+        "This feature requires an active premium family subscription plan.",
+    ),
+    ErrorCode.PLAN_UPDATE_FORBIDDEN_IN_PRODUCTION: (
+        status.HTTP_403_FORBIDDEN,
+        "Direct plan changes are disabled in production.",
     ),
     ErrorCode.VALIDATION_ERROR: (
         422,

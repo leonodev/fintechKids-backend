@@ -1026,6 +1026,7 @@ def test_member_rewards_schema_migration_idempotent():
         poolclass=StaticPool,
     )
     with legacy_engine.begin() as conn:
+        conn.execute(text("CREATE TABLE users (id INTEGER PRIMARY KEY, email_parent VARCHAR(255) NOT NULL)"))
         conn.execute(text("CREATE TABLE tasks (id INTEGER PRIMARY KEY)"))
         conn.execute(
             text(
@@ -1039,6 +1040,8 @@ def test_member_rewards_schema_migration_idempotent():
     ensure_schema_compatibility(legacy_engine)
     ensure_schema_compatibility(legacy_engine)
 
+    user_columns = {col["name"] for col in inspect(legacy_engine).get_columns("users")}
+    assert "plan" in user_columns
     columns = {col["name"] for col in inspect(legacy_engine).get_columns("member_rewards")}
     assert "task_id" in columns
     assert "name_task" in columns
@@ -1172,3 +1175,200 @@ def test_redeem_task_for_reward_sends_golden_ticket_and_persists_pending(monkeyp
     assert fallback_data["email_sent"] is False
     assert fallback_data["member_reward"]["state"] == "PENDING"
     assert re.match(r"^FHK-\d{15}$", fallback_data["ticket_code"]) is not None
+
+
+def test_premium_plan_and_member_balance_transfer(monkeypatch):
+    from app.core.config import settings
+
+    # 1. Login & verify default plan is 'free' across /login, /refresh, and /users/me
+    login_res = client.post(
+        "/api/v1/auth/login",
+        json={
+            "email_parent": "fredy@fhk.app",
+            "password": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+        },
+    )
+    assert login_res.status_code == 200
+    login_body = login_res.json()
+    assert login_body["plan"] == "free"
+    headers = {"Authorization": f"Bearer {login_body['access_token']}"}
+
+    refresh_res = client.post("/api/v1/auth/refresh", json={"refresh_token": login_body["refresh_token"]})
+    assert refresh_res.status_code == 200
+    assert refresh_res.json()["plan"] == "free"
+
+    me_res = client.get("/api/v1/users/me", headers=headers)
+    assert me_res.status_code == 200
+    assert me_res.json()["plan"] == "free"
+
+    # 2. Ensure two family members exist (source & destination)
+    source_uuid = "660e8400-e29b-41d4-a716-446655440111"
+    dest_uuid = "770e8400-e29b-41d4-a716-446655440222"
+    add_dest_res = client.post(
+        "/api/v1/family-members",
+        headers=headers,
+        json=[
+            {
+                "email_parent": "fredy@fhk.app",
+                "identification_uuid": dest_uuid,
+                "member_name": "Diego León",
+                "avatar_name": "avatar_bear_01",
+                "name_family": "Familia León",
+            }
+        ],
+    )
+    assert add_dest_res.status_code == 201
+
+    # Seed source balance with 100 coins and '5 hours'
+    seed_balance_res = client.patch(
+        f"/api/v1/member-balances/{source_uuid}",
+        headers=headers,
+        json={"coins_obtained": 100, "time_obtained": "5 hours"},
+    )
+    assert seed_balance_res.status_code == 200
+
+    # 3. Free account cannot call /member-balances/transfer -> 403 PREMIUM_PLAN_REQUIRED
+    blocked_res = client.post(
+        "/api/v1/member-balances/transfer",
+        headers=headers,
+        json={"from_member_id": source_uuid, "to_member_id": dest_uuid, "coins": 20},
+    )
+    assert blocked_res.status_code == 403
+    assert blocked_res.json()["error_code"] == "PREMIUM_PLAN_REQUIRED"
+
+    # 4. PATCH /users/me/plan is forbidden in production
+    monkeypatch.setattr(settings, "ENVIRONMENT", "production")
+    prod_plan_res = client.patch(
+        "/api/v1/users/me/plan",
+        headers=headers,
+        json={"plan": "premium"},
+    )
+    assert prod_plan_res.status_code == 403
+    assert prod_plan_res.json()["error_code"] == "PLAN_UPDATE_FORBIDDEN_IN_PRODUCTION"
+
+    # 5. Upgrade to premium in development -> succeeds and reflects in /users/me & /login
+    monkeypatch.setattr(settings, "ENVIRONMENT", "development")
+    upgrade_res = client.patch(
+        "/api/v1/users/me/plan",
+        headers=headers,
+        json={"plan": "premium"},
+    )
+    assert upgrade_res.status_code == 200
+    assert upgrade_res.json()["plan"] == "premium"
+
+    login_premium_res = client.post(
+        "/api/v1/auth/login",
+        json={
+            "email_parent": "fredy@fhk.app",
+            "password": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+        },
+    )
+    assert login_premium_res.status_code == 200
+    assert login_premium_res.json()["plan"] == "premium"
+
+    # 6. Transfer validation errors (same member, empty asset, insufficient balance, unknown member)
+    same_member_res = client.post(
+        "/api/v1/member-balances/transfer",
+        headers=headers,
+        json={"from_member_id": source_uuid, "to_member_id": source_uuid, "coins": 10},
+    )
+    assert same_member_res.status_code == 400
+    assert same_member_res.json()["error_code"] == "SAME_MEMBER_TRANSFER_NOT_ALLOWED"
+
+    empty_asset_res = client.post(
+        "/api/v1/member-balances/transfer",
+        headers=headers,
+        json={"from_member_id": source_uuid, "to_member_id": dest_uuid},
+    )
+    assert empty_asset_res.status_code == 422
+    assert empty_asset_res.json()["error_code"] == "VALIDATION_ERROR"
+
+    insufficient_res = client.post(
+        "/api/v1/member-balances/transfer",
+        headers=headers,
+        json={"from_member_id": source_uuid, "to_member_id": dest_uuid, "coins": 999},
+    )
+    assert insufficient_res.status_code == 400
+    assert insufficient_res.json()["error_code"] == "INSUFFICIENT_BALANCE"
+
+    insufficient_hours_res = client.post(
+        "/api/v1/member-balances/transfer",
+        headers=headers,
+        json={"from_member_id": source_uuid, "to_member_id": dest_uuid, "hours": 99},
+    )
+    assert insufficient_hours_res.status_code == 400
+    assert insufficient_hours_res.json()["error_code"] == "INSUFFICIENT_BALANCE"
+
+    unknown_member_res = client.post(
+        "/api/v1/member-balances/transfer",
+        headers=headers,
+        json={
+            "from_member_id": source_uuid,
+            "to_member_id": "00000000-0000-0000-0000-000000000000",
+            "coins": 10,
+        },
+    )
+    assert unknown_member_res.status_code == 404
+    assert unknown_member_res.json()["error_code"] == "FAMILY_MEMBER_NOT_FOUND"
+
+    # 7. Successful transfer of both coins and hours (auto-initializes destination balance)
+    transfer_both_res = client.post(
+        "/api/v1/member-balances/transfer",
+        headers=headers,
+        json={
+            "from_member_id": source_uuid,
+            "to_member_id": dest_uuid,
+            "coins": 40,
+            "hours": 2,
+        },
+    )
+    assert transfer_both_res.status_code == 200
+    t1 = transfer_both_res.json()
+    assert t1["transferred_coins"] == 40
+    assert t1["transferred_hours"] == 2
+    assert t1["from_balance"]["coins_obtained"] == 60
+    assert t1["from_balance"]["time_obtained"] == "3 hours"
+    assert t1["to_balance"]["coins_obtained"] == 40
+    assert t1["to_balance"]["time_obtained"] == "2 hours"
+
+    # 8. Coins-only transfer preserves hours; hours-only transfer preserves coins
+    coins_only_res = client.post(
+        "/api/v1/member-balances/transfer",
+        headers=headers,
+        json={"from_member_id": source_uuid, "to_member_id": dest_uuid, "coins": 10},
+    )
+    assert coins_only_res.status_code == 200
+    t2 = coins_only_res.json()
+    assert t2["from_balance"]["coins_obtained"] == 50
+    assert t2["from_balance"]["time_obtained"] == "3 hours"
+    assert t2["to_balance"]["coins_obtained"] == 50
+    assert t2["to_balance"]["time_obtained"] == "2 hours"
+
+    hours_only_res = client.post(
+        "/api/v1/member-balances/transfer",
+        headers=headers,
+        json={"from_member_id": source_uuid, "to_member_id": dest_uuid, "hours": 1},
+    )
+    assert hours_only_res.status_code == 200
+    t3 = hours_only_res.json()
+    assert t3["from_balance"]["coins_obtained"] == 50
+    assert t3["from_balance"]["time_obtained"] == "2 hours"
+    assert t3["to_balance"]["coins_obtained"] == 50
+    assert t3["to_balance"]["time_obtained"] == "3 hours"
+
+    # 9. Downgrade back to free -> transfer is blocked again
+    downgrade_res = client.patch(
+        "/api/v1/users/me/plan",
+        headers=headers,
+        json={"plan": "free"},
+    )
+    assert downgrade_res.status_code == 200
+    assert downgrade_res.json()["plan"] == "free"
+
+    blocked_again_res = client.post(
+        "/api/v1/member-balances/transfer",
+        headers=headers,
+        json={"from_member_id": source_uuid, "to_member_id": dest_uuid, "coins": 5},
+    )
+    assert blocked_again_res.status_code == 403
+    assert blocked_again_res.json()["error_code"] == "PREMIUM_PLAN_REQUIRED"

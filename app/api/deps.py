@@ -63,6 +63,13 @@ def get_current_user(
     return user
 
 
+def require_premium_user(current_user: User = Depends(get_current_user)) -> User:
+    """Ensures the authenticated family account holds an active 'premium' plan."""
+    if (current_user.plan or "free").lower() != "premium":
+        raise AppHTTPException(error_code=ErrorCode.PREMIUM_PLAN_REQUIRED)
+    return current_user
+
+
 def verify_parent_ownership(db: Session, email: str, current_user: User) -> User:
     """Verifies that the provided parent email exists and matches the authenticated JWT user."""
     parent_user = db.query(User).filter(User.email_parent == email.lower()).first()

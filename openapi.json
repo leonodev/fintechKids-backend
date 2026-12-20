@@ -1041,6 +1041,115 @@
         ]
       }
     },
+    "/api/v1/users/me/plan": {
+      "patch": {
+        "tags": [
+          "5. Users / Family"
+        ],
+        "summary": "Update family subscription plan (dev/stage testing only)",
+        "description": "Switches the authenticated family's subscription plan between `free` and `premium` in `development` and `stage` environments for testing gated features. Disabled in `production`.",
+        "operationId": "update_current_user_plan_api_v1_users_me_plan_patch",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UserPlanUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Controlled error response(s) for HTTP 401",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "examples": {
+                  "INVALID_OR_EXPIRED_TOKEN": {
+                    "summary": "INVALID_OR_EXPIRED_TOKEN",
+                    "value": {
+                      "error_code": "INVALID_OR_EXPIRED_TOKEN",
+                      "detail": "Could not validate credentials or the access token has expired."
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Controlled error response(s) for HTTP 403",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "examples": {
+                  "ACCOUNT_INACTIVE": {
+                    "summary": "ACCOUNT_INACTIVE",
+                    "value": {
+                      "error_code": "ACCOUNT_INACTIVE",
+                      "detail": "The family account is currently inactive."
+                    }
+                  },
+                  "PLAN_UPDATE_FORBIDDEN_IN_PRODUCTION": {
+                    "summary": "PLAN_UPDATE_FORBIDDEN_IN_PRODUCTION",
+                    "value": {
+                      "error_code": "PLAN_UPDATE_FORBIDDEN_IN_PRODUCTION",
+                      "detail": "Direct plan changes are disabled in production."
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error (VALIDATION_ERROR)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "example": {
+                  "error_code": "VALIDATION_ERROR",
+                  "detail": "Request payload or parameter validation failed.",
+                  "errors": [
+                    {
+                      "type": "missing",
+                      "loc": [
+                        "body",
+                        "field_name"
+                      ],
+                      "msg": "Field required"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OAuth2Password": []
+          },
+          {
+            "BearerJWT": []
+          }
+        ]
+      }
+    },
     "/api/v1/family-members": {
       "post": {
         "tags": [
@@ -4769,6 +4878,160 @@
         }
       }
     },
+    "/api/v1/member-balances/transfer": {
+      "post": {
+        "tags": [
+          "12. Member Balances"
+        ],
+        "summary": "Transfer coins and/or hours between two family members (Premium Plan Only)",
+        "description": "Atomically transfers `coins` and/or `hours` from `from_member_id` to `to_member_id` within the same family. Requires the authenticated family account to have an active `premium` subscription plan (`403 PREMIUM_PLAN_REQUIRED` on `free` accounts) and sufficient balance in the source member (`400 INSUFFICIENT_BALANCE`).",
+        "operationId": "transfer_member_balance_api_v1_member_balances_transfer_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MemberBalanceTransferRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemberBalanceTransferResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Controlled error response(s) for HTTP 401",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "examples": {
+                  "INVALID_OR_EXPIRED_TOKEN": {
+                    "summary": "INVALID_OR_EXPIRED_TOKEN",
+                    "value": {
+                      "error_code": "INVALID_OR_EXPIRED_TOKEN",
+                      "detail": "Could not validate credentials or the access token has expired."
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Controlled error response(s) for HTTP 403",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "examples": {
+                  "ACCOUNT_INACTIVE": {
+                    "summary": "ACCOUNT_INACTIVE",
+                    "value": {
+                      "error_code": "ACCOUNT_INACTIVE",
+                      "detail": "The family account is currently inactive."
+                    }
+                  },
+                  "PREMIUM_PLAN_REQUIRED": {
+                    "summary": "PREMIUM_PLAN_REQUIRED",
+                    "value": {
+                      "error_code": "PREMIUM_PLAN_REQUIRED",
+                      "detail": "This feature requires an active premium family subscription plan."
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Controlled error response(s) for HTTP 400",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "examples": {
+                  "SAME_MEMBER_TRANSFER_NOT_ALLOWED": {
+                    "summary": "SAME_MEMBER_TRANSFER_NOT_ALLOWED",
+                    "value": {
+                      "error_code": "SAME_MEMBER_TRANSFER_NOT_ALLOWED",
+                      "detail": "Source and destination family members must be different."
+                    }
+                  },
+                  "INSUFFICIENT_BALANCE": {
+                    "summary": "INSUFFICIENT_BALANCE",
+                    "value": {
+                      "error_code": "INSUFFICIENT_BALANCE",
+                      "detail": "The source family member does not have enough balance for this transfer."
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Controlled error response(s) for HTTP 404",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "examples": {
+                  "FAMILY_MEMBER_NOT_FOUND": {
+                    "summary": "FAMILY_MEMBER_NOT_FOUND",
+                    "value": {
+                      "error_code": "FAMILY_MEMBER_NOT_FOUND",
+                      "detail": "No family member was found with the provided UUID for this family."
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error (VALIDATION_ERROR)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "example": {
+                  "error_code": "VALIDATION_ERROR",
+                  "detail": "Request payload or parameter validation failed.",
+                  "errors": [
+                    {
+                      "type": "missing",
+                      "loc": [
+                        "body",
+                        "field_name"
+                      ],
+                      "msg": "Field required"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "OAuth2Password": []
+          },
+          {
+            "BearerJWT": []
+          }
+        ]
+      }
+    },
     "/api/v1/activity-logs": {
       "get": {
         "tags": [
@@ -5283,6 +5546,10 @@
           "MEMBER_REWARD_NOT_FOUND",
           "REWARD_NAME_OR_ID_REQUIRED",
           "MEMBER_BALANCE_NOT_FOUND",
+          "SAME_MEMBER_TRANSFER_NOT_ALLOWED",
+          "INSUFFICIENT_BALANCE",
+          "PREMIUM_PLAN_REQUIRED",
+          "PLAN_UPDATE_FORBIDDEN_IN_PRODUCTION",
           "EMAIL_SERVICE_NOT_CONFIGURED",
           "EMAIL_DELIVERY_FAILED",
           "VALIDATION_ERROR",
@@ -5937,6 +6204,96 @@
           "updated_at"
         ],
         "title": "MemberBalanceResponse"
+      },
+      "MemberBalanceTransferRequest": {
+        "properties": {
+          "from_member_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "From Member Id",
+            "description": "UUID of the source family member (`identification_uuid`) transferring balance",
+            "examples": [
+              "550e8400-e29b-41d4-a716-446655440000"
+            ]
+          },
+          "to_member_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "To Member Id",
+            "description": "UUID of the destination family member (`identification_uuid`) receiving balance",
+            "examples": [
+              "660e8400-e29b-41d4-a716-446655440111"
+            ]
+          },
+          "coins": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Coins",
+            "description": "Optional positive integer amount of coins to transfer",
+            "examples": [
+              50
+            ]
+          },
+          "hours": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hours",
+            "description": "Optional positive integer amount of hours to transfer",
+            "examples": [
+              2
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "from_member_id",
+          "to_member_id"
+        ],
+        "title": "MemberBalanceTransferRequest"
+      },
+      "MemberBalanceTransferResponse": {
+        "properties": {
+          "transferred_coins": {
+            "type": "integer",
+            "title": "Transferred Coins",
+            "description": "Amount of coins transferred (0 if only hours were transferred)"
+          },
+          "transferred_hours": {
+            "type": "integer",
+            "title": "Transferred Hours",
+            "description": "Amount of hours transferred (0 if only coins were transferred)"
+          },
+          "from_balance": {
+            "$ref": "#/components/schemas/MemberBalanceResponse",
+            "description": "Updated balance of the source family member"
+          },
+          "to_balance": {
+            "$ref": "#/components/schemas/MemberBalanceResponse",
+            "description": "Updated balance of the destination family member"
+          }
+        },
+        "type": "object",
+        "required": [
+          "transferred_coins",
+          "transferred_hours",
+          "from_balance",
+          "to_balance"
+        ],
+        "title": "MemberBalanceTransferResponse"
       },
       "MemberBalanceUpdate": {
         "properties": {
@@ -7021,6 +7378,14 @@
         "type": "object",
         "title": "RewardUpdate"
       },
+      "SubscriptionPlanEnum": {
+        "type": "string",
+        "enum": [
+          "free",
+          "premium"
+        ],
+        "title": "SubscriptionPlanEnum"
+      },
       "TaskCreate": {
         "properties": {
           "name": {
@@ -7317,6 +7682,14 @@
             "examples": [
               "Leon Family"
             ]
+          },
+          "plan": {
+            "$ref": "#/components/schemas/SubscriptionPlanEnum",
+            "description": "Active family subscription plan (`free` or `premium`)",
+            "default": "free",
+            "examples": [
+              "free"
+            ]
           }
         },
         "type": "object",
@@ -7380,6 +7753,22 @@
         ],
         "title": "UserCreate"
       },
+      "UserPlanUpdate": {
+        "properties": {
+          "plan": {
+            "$ref": "#/components/schemas/SubscriptionPlanEnum",
+            "description": "Target family subscription plan (`free` or `premium`)",
+            "examples": [
+              "premium"
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "plan"
+        ],
+        "title": "UserPlanUpdate"
+      },
       "UserResponse": {
         "properties": {
           "id": {
@@ -7413,6 +7802,14 @@
             "type": "boolean",
             "title": "Is Active",
             "description": "Indicates whether the account is active"
+          },
+          "plan": {
+            "$ref": "#/components/schemas/SubscriptionPlanEnum",
+            "description": "Active family subscription plan (`free` or `premium`)",
+            "default": "free",
+            "examples": [
+              "free"
+            ]
           },
           "updated_at": {
             "type": "string",
